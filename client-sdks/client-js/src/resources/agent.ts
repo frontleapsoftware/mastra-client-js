@@ -1668,6 +1668,77 @@ export class Agent extends BaseResource {
   }
 
   /**
+   * Resumes a suspended agent stream with custom resume data (e.g. after a tool suspend).
+   * Calls POST /agents/:agentId/resume-stream.
+   * @param resumeData - Data to pass to the suspended step (e.g. user input, approval payload)
+   * @param options - runId (required), optional toolCallId, and other stream options (memory, requestContext, etc.)
+   * @returns Response with processDataStream for consuming the resumed stream
+   */
+  async resumeStream<OUTPUT extends {}>(
+    resumeData: Record<string, unknown>,
+    options: StreamParamsBaseWithoutMessages<OUTPUT> & { runId: string; toolCallId?: string },
+  ): Promise<
+    Response & {
+      processDataStream: ({
+        onChunk,
+      }: {
+        onChunk: Parameters<typeof processMastraStream>[0]['onChunk'];
+      }) => Promise<void>;
+    }
+  > {
+    const processedParams = {
+      ...options,
+      resumeData,
+      requestContext: parseClientRequestContext(options.requestContext),
+      clientTools: processClientTools(options.clientTools),
+      structuredOutput: options.structuredOutput
+        ? {
+            ...options.structuredOutput,
+            schema: standardSchemaToJSONSchema(toStandardSchema(options.structuredOutput.schema)),
+          }
+        : undefined,
+    };
+
+    let readableController: ReadableStreamDefaultController<Uint8Array>;
+    const readable = new ReadableStream<Uint8Array>({
+      start(controller) {
+        readableController = controller;
+      },
+    });
+
+    const response = await this.processStreamResponse(
+      processedParams,
+      readableController!,
+      'resume-stream',
+    );
+
+    const streamResponse = new Response(readable, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    }) as Response & {
+      processDataStream: ({
+        onChunk,
+      }: {
+        onChunk: Parameters<typeof processMastraStream>[0]['onChunk'];
+      }) => Promise<void>;
+    };
+
+    streamResponse.processDataStream = async ({
+      onChunk,
+    }: {
+      onChunk: Parameters<typeof processMastraStream>[0]['onChunk'];
+    }) => {
+      await processMastraStream({
+        stream: streamResponse.body as ReadableStream<Uint8Array>,
+        onChunk,
+      });
+    };
+
+    return streamResponse;
+  }
+
+  /**
    * Approves a pending tool call and returns the complete response (non-streaming).
    * Used when `requireToolApproval` is enabled with generate() to allow the agent to proceed.
    */
