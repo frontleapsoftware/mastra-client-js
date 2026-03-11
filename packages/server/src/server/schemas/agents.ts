@@ -328,6 +328,17 @@ export const approveToolCallBodySchema = toolCallActionBodySchema;
 export const declineToolCallBodySchema = toolCallActionBodySchema;
 
 /**
+ * Body schema for resuming a suspended agent stream (e.g. after tool suspend with custom resume data)
+ */
+export const resumeStreamBodySchema = agentExecutionBodySchema
+  .omit({ messages: true })
+  .extend({
+    runId: z.string(),
+    resumeData: z.any(),
+    toolCallId: z.string().optional(),
+  });
+
+/**
  * Body schema for approving network tool call
  */
 export const approveNetworkToolCallBodySchema = networkToolCallActionBodySchema;
